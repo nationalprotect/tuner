@@ -1,45 +1,46 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Dual-String Tuner</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="تیونر جفت‌سیم">
+    <title>تیونر جفت‌سیم</title>
     <style>
         body {
             font-family: system-ui, -apple-system, sans-serif;
-            background-color: #121212;
-            color: #f0f0f0;
-            margin: 0;
-            padding: 20px;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: space-between;
-            min-height: 90vh;
-            text-align: center;
+            background-color: #121212; color: #f0f0f0;
+            margin: 0; padding: 20px; padding-top: env(safe-area-inset-top, 20px);
+            display: flex; flex-direction: column; align-items: center;
+            justify-content: space-between; min-height: 92vh; text-align: center;
         }
-        h1 { font-size: 1.4rem; margin-bottom: 5px; color: #00e676; }
-        p.sub { font-size: 0.9rem; color: #aaa; margin-top: 0; }
-        .cards { display: flex; gap: 15px; width: 100%; max-width: 400px; margin: 20px 0; }
+        h1 { font-size: 1.3rem; margin-bottom: 5px; color: #00e676; }
+        p.sub { font-size: 0.85rem; color: #aaa; margin-top: 0; }
+        .cards { display: flex; gap: 12px; width: 100%; max-width: 400px; margin: 15px 0; }
         .card {
             flex: 1; background: #1e1e1e; border: 2px solid #333;
-            border-radius: 12px; padding: 15px; transition: border-color 0.2s;
+            border-radius: 12px; padding: 12px; transition: border-color 0.2s;
         }
         .card.active { border-color: #00e676; }
-        .card-title { font-size: 0.85rem; color: #888; }
-        .freq-val { font-size: 1.6rem; font-weight: bold; margin: 10px 0; font-family: monospace; direction: ltr; }
-        .note-val { font-size: 1rem; color: #bbb; }
+        .card-title { font-size: 0.8rem; color: #888; }
+        .freq-val { font-size: 1.5rem; font-weight: bold; margin: 8px 0; font-family: monospace; direction: ltr; }
+        .note-val { font-size: 0.95rem; color: #bbb; }
         .result-box {
             width: 100%; max-width: 400px; background: #1e1e1e; border-radius: 16px;
-            padding: 25px 15px; box-sizing: border-box; min-height: 150px;
+            padding: 20px 15px; box-sizing: border-box; min-height: 140px;
             display: flex; flex-direction: column; justify-content: center; align-items: center;
         }
-        .cents-diff { font-size: 2.5rem; font-weight: bold; direction: ltr; margin-bottom: 10px; }
-        .instruction { font-size: 1.2rem; font-weight: bold; }
+        .cents-diff { font-size: 2.4rem; font-weight: bold; direction: ltr; margin-bottom: 8px; }
+        .instruction { font-size: 1.1rem; font-weight: bold; }
+        .live-bar {
+            width: 100%; max-width: 400px; font-size: 0.8rem; color: #777;
+            margin-top: 10px; font-family: monospace; direction: ltr;
+        }
         .status-ok { color: #00e676; }
         .status-high { color: #ff5252; }
         .status-low { color: #40c4ff; }
-        .controls { display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 400px; }
+        .controls { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 400px; }
         button {
             padding: 15px; font-size: 1.1rem; font-weight: bold; border: none;
             border-radius: 10px; cursor: pointer; background: #00e676; color: #000;
@@ -68,6 +69,7 @@
     <div class="result-box">
         <div class="cents-diff" id="centsDisplay">--</div>
         <div class="instruction" id="instructionText">دکمه شروع را بزنید</div>
+        <div class="live-bar" id="liveDebug">Mic: Ready</div>
     </div>
     <div class="controls">
         <button id="startBtn">شروع گوش دادن</button>
@@ -88,17 +90,20 @@
         const cardB = document.getElementById('cardB');
         const centsDisplay = document.getElementById('centsDisplay');
         const instructionText = document.getElementById('instructionText');
+        const liveDebug = document.getElementById('liveDebug');
 
         startBtn.addEventListener('click', async () => {
             if (isRunning) return;
             try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    audio: { echoCancellation: false, autoGainControl: false, noiseSuppression: false }
-                });
-                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                audioCtx = new AudioContextClass();
+                if (audioCtx.state === 'suspended') {
+                    await audioCtx.resume();
+                }
                 const source = audioCtx.createMediaStreamSource(stream);
                 analyser = audioCtx.createAnalyser();
-                analyser.fftSize = 4096;
+                analyser.fftSize = 2048;
                 buffer = new Float32Array(analyser.fftSize);
                 source.connect(analyser);
 
@@ -108,7 +113,7 @@
                 resetState();
                 processAudio();
             } catch (err) {
-                alert('Mic Error: ' + err.message);
+                alert('خطا در میکروفون: ' + err.message);
             }
         });
 
@@ -134,7 +139,9 @@
             let size = buf.length, rms = 0;
             for (let i = 0; i < size; i++) rms += buf[i] * buf[i];
             rms = Math.sqrt(rms / size);
-            if (rms < 0.015) return -1;
+            
+            liveDebug.textContent = `Level: ${(rms * 100).toFixed(1)}%`;
+            if (rms < 0.005) return -1; // حساسیت بالاتر برای صدای ساز آکوستیک
 
             let r1 = 0, r2 = size - 1, thres = 0.2;
             for (let i = 0; i < size / 2; i++) { if (Math.abs(buf[i]) < thres) { r1 = i; break; } }
@@ -142,22 +149,29 @@
 
             buf = buf.slice(r1, r2);
             size = buf.length;
-            let c = new Array(size).fill(0);
+            if (size < 10) return -1;
+
+            let c = new Float32Array(size);
             for (let i = 0; i < size; i++) {
                 for (let j = 0; j < size - i; j++) c[i] += buf[j] * buf[j + i];
             }
 
             let d = 0;
-            while (c[d] > c[d + 1]) d++;
+            while (d < size - 1 && c[d] > c[d + 1]) d++;
             let maxval = -1, maxpos = -1;
             for (let i = d; i < size; i++) {
                 if (c[i] > maxval) { maxval = c[i]; maxpos = i; }
             }
+            if (maxpos <= 0 || maxpos >= size - 1) return -1;
+
             let T0 = maxpos;
             let x1 = c[T0 - 1], x2 = c[T0], x3 = c[T0 + 1];
             let a = (x1 + x3 - 2 * x2) / 2, b = (x3 - x1) / 2;
             if (a) T0 = T0 - b / (2 * a);
-            return sampleRate / T0;
+            
+            const detectedFreq = sampleRate / T0;
+            liveDebug.textContent = `Level: ${(rms * 100).toFixed(1)}% | Live: ${detectedFreq.toFixed(1)} Hz`;
+            return detectedFreq;
         }
 
         function processAudio() {
@@ -172,10 +186,10 @@
                     cardA.classList.remove('active'); cardB.classList.add('active');
                 }
                 stableFrames = 0; tempFreqSum = 0;
-            } else if (freq > 55 && freq < 1000) {
+            } else if (freq > 55 && freq < 1200) {
                 if (baseFreq === null) {
                     stableFrames++; tempFreqSum += freq;
-                    if (stableFrames >= 8) {
+                    if (stableFrames >= 4) { // ثبت سریع‌تر پس از 4 فریم پایدار
                         baseFreq = tempFreqSum / stableFrames;
                         freqAEl.textContent = baseFreq.toFixed(1) + ' Hz';
                         noteAEl.textContent = freqToNote(baseFreq);
